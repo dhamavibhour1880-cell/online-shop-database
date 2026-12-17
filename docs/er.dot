@@ -1,0 +1,32 @@
+digraph ER {
+ graph [rankdir=LR, nodesep=0.35, ranksep=0.8, pad=0.2, bgcolor="white"];
+ node [shape=plaintext, fontname="Helvetica", fontsize=12];
+ edge [fontname="Helvetica", fontsize=11, color="#444444", arrowtail=tee, arrowhead=crow, dir=both];
+  customer [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#F4B183"><B>customer</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> customer_id</TD></TR><TR><TD ALIGN="LEFT">first_name, last_name</TD></TR><TR><TD ALIGN="LEFT">email (unique), phone</TD></TR><TR><TD ALIGN="LEFT">registered_on, is_active</TD></TR></TABLE>>];
+  address [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#F4B183"><B>address</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> address_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> customer_id</TD></TR><TR><TD ALIGN="LEFT">street, city, postal_code</TD></TR><TR><TD ALIGN="LEFT">country, address_type</TD></TR></TABLE>>];
+  category [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#A9D18E"><B>category</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> category_id</TD></TR><TR><TD ALIGN="LEFT">name (unique)</TD></TR></TABLE>>];
+  supplier [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#A9D18E"><B>supplier</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> supplier_id</TD></TR><TR><TD ALIGN="LEFT">name (unique)</TD></TR><TR><TD ALIGN="LEFT">contact_email, country</TD></TR></TABLE>>];
+  product [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#A9D18E"><B>product</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> product_id</TD></TR><TR><TD ALIGN="LEFT">sku (unique), name, price</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> category_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> supplier_id</TD></TR><TR><TD ALIGN="LEFT">stock, reorder_level</TD></TR></TABLE>>];
+  orders [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#C5A3E0"><B>orders</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> order_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> customer_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> shipping_address_id</TD></TR><TR><TD ALIGN="LEFT">order_date, status</TD></TR><TR><TD ALIGN="LEFT">total_amount</TD></TR></TABLE>>];
+  order_item [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#C5A3E0"><B>order_item</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK, FK</B> order_id</TD></TR><TR><TD ALIGN="LEFT"><B>PK, FK</B> product_id</TD></TR><TR><TD ALIGN="LEFT">quantity, unit_price</TD></TR></TABLE>>];
+  payment [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#C5A3E0"><B>payment</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> payment_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> order_id</TD></TR><TR><TD ALIGN="LEFT">amount, method</TD></TR><TR><TD ALIGN="LEFT">status, paid_on</TD></TR></TABLE>>];
+  review [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#FFD966"><B>review</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> review_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> product_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> customer_id</TD></TR><TR><TD ALIGN="LEFT">rating (1-5), comment</TD></TR></TABLE>>];
+  inventory_log [label=<<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#555555">
+   <TR><TD BGCOLOR="#FFD966"><B>inventory_log</B></TD></TR><TR><TD ALIGN="LEFT"><B>PK</B> log_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> product_id</TD></TR><TR><TD ALIGN="LEFT"><B>FK</B> order_id (optional)</TD></TR><TR><TD ALIGN="LEFT">change_qty, reason</TD></TR></TABLE>>];
+  legend [label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="3" CELLPADDING="4">
+   <TR><TD BGCOLOR="#F4B183">People</TD><TD BGCOLOR="#A9D18E">Catalogue</TD><TD BGCOLOR="#C5A3E0">Sales</TD><TD BGCOLOR="#FFD966">Feedback and audit</TD></TR></TABLE>>];
+  customer -> address [label=" has"]; customer -> orders [label=" places"]; address -> orders [label=" ships to"];
+  orders -> order_item [label=" contains"]; product -> order_item [label=" appears in"]; orders -> payment [label=" is paid by"];
+  category -> product [label=" groups"]; supplier -> product [label=" supplies"];
+  product -> review [label=" is rated in"]; customer -> review [label=" writes"];
+  product -> inventory_log [label=" is tracked in"]; orders -> inventory_log [label=" causes", style=dashed];
+}
