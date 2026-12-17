@@ -1,0 +1,1363 @@
+--------------
+SELECT 'Running sql/01_create_tables.sql' AS script_stage
+--------------
+
++----------------------------------+
+| script_stage                     |
++----------------------------------+
+| Running sql/01_create_tables.sql |
++----------------------------------+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- Online Shop Database  |  MySQL 8.0 (run in MySQL Workbench)
+--------------
+
+--------------
+-- File 1: tables, constraints, indexes, triggers and views
+--------------
+
+--------------
+-- How to run: File > Open SQL Script, then click the lightning bolt (execute all).
+--------------
+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+DROP DATABASE IF EXISTS shop
+--------------
+
+--------------
+CREATE DATABASE shop
+--------------
+
+--------------
+-- 1. People who buy
+--------------
+
+--------------
+CREATE TABLE customer (
+    customer_id   INT          AUTO_INCREMENT PRIMARY KEY,
+    first_name    VARCHAR(50)  NOT NULL,
+    last_name     VARCHAR(50)  NOT NULL,
+    email         VARCHAR(100) NOT NULL UNIQUE,
+    phone         VARCHAR(25),
+    registered_on DATE         NOT NULL DEFAULT (CURRENT_DATE),
+    is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
+    CONSTRAINT chk_email CHECK (email LIKE '%_@_%._%')
+)
+--------------
+
+--------------
+-- 2. Addresses (a customer can have several)
+--------------
+
+--------------
+CREATE TABLE address (
+    address_id   INT          AUTO_INCREMENT PRIMARY KEY,
+    customer_id  INT          NOT NULL,
+    street       VARCHAR(100) NOT NULL,
+    city         VARCHAR(50)  NOT NULL,
+    postal_code  VARCHAR(12)  NOT NULL,
+    country      VARCHAR(50)  NOT NULL DEFAULT 'Germany',
+    address_type VARCHAR(10)  NOT NULL CHECK (address_type IN ('billing','shipping')),
+    UNIQUE (address_id, customer_id),   -- lets orders prove an address belongs to the buyer
+    FOREIGN KEY (customer_id) REFERENCES customer(customer_id) ON DELETE CASCADE
+)
+--------------
+
+--------------
+-- 3. Product groups
+--------------
+
+--------------
+CREATE TABLE category (
+    category_id INT         AUTO_INCREMENT PRIMARY KEY,
+    name        VARCHAR(50) NOT NULL UNIQUE
+)
+--------------
+
+--------------
+-- 4. Companies that supply products
+--------------
+
+--------------
+CREATE TABLE supplier (
+    supplier_id   INT          AUTO_INCREMENT PRIMARY KEY,
+    name          VARCHAR(80)  NOT NULL UNIQUE,
+    contact_email VARCHAR(100) NOT NULL,
+    country       VARCHAR(50)  NOT NULL
+)
+--------------
+
+--------------
+-- 5. Items for sale
+--------------
+
+--------------
+CREATE TABLE product (
+    product_id    INT           AUTO_INCREMENT PRIMARY KEY,
+    sku           VARCHAR(15)   NOT NULL UNIQUE,
+    name          VARCHAR(100)  NOT NULL,
+    category_id   INT           NOT NULL,
+    supplier_id   INT           NOT NULL,
+    price         DECIMAL(10,2) NOT NULL CHECK (price > 0),
+    stock         INT           NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    reorder_level INT           NOT NULL DEFAULT 10 CHECK (reorder_level >= 0),
+    FOREIGN KEY (category_id) REFERENCES category(category_id),
+    FOREIGN KEY (supplier_id) REFERENCES supplier(supplier_id)
+)
+--------------
+
+--------------
+-- 6. One row per purchase
+--------------
+
+--------------
+CREATE TABLE orders (
+    order_id            INT           AUTO_INCREMENT PRIMARY KEY,
+    customer_id         INT           NOT NULL,
+    shipping_address_id INT           NOT NULL,
+    order_date          DATE          NOT NULL DEFAULT (CURRENT_DATE),
+    status              VARCHAR(10)   NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending','paid','shipped','delivered','cancelled')),
+    total_amount        DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    FOREIGN KEY (customer_id) REFERENCES customer(customer_id) ON DELETE RESTRICT,
+    FOREIGN KEY (shipping_address_id, customer_id) REFERENCES address (address_id, customer_id)
+)
+--------------
+
+--------------
+-- 7. Products inside an order (links orders and products: many-to-many)
+--------------
+
+--------------
+CREATE TABLE order_item (
+    order_id   INT           NOT NULL,
+    product_id INT           NOT NULL,
+    quantity   INT           NOT NULL CHECK (quantity > 0),
+    unit_price DECIMAL(10,2) NOT NULL CHECK (unit_price >= 0),
+    PRIMARY KEY (order_id, product_id),
+    FOREIGN KEY (order_id)   REFERENCES orders(order_id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES product(product_id)
+)
+--------------
+
+--------------
+-- 8. Payment attempts for an order
+--------------
+
+--------------
+CREATE TABLE payment (
+    payment_id INT           AUTO_INCREMENT PRIMARY KEY,
+    order_id   INT           NOT NULL,
+    amount     DECIMAL(12,2) NOT NULL CHECK (amount > 0),
+    method     VARCHAR(15)   NOT NULL CHECK (method IN ('card','paypal','bank_transfer','klarna')),
+    status     VARCHAR(10)   NOT NULL DEFAULT 'pending'
+               CHECK (status IN ('pending','completed','failed','refunded')),
+    paid_on    DATE          NOT NULL DEFAULT (CURRENT_DATE),
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
+)
+--------------
+
+--------------
+-- 9. Customer ratings
+--------------
+
+--------------
+CREATE TABLE review (
+    review_id   INT      AUTO_INCREMENT PRIMARY KEY,
+    product_id  INT      NOT NULL,
+    customer_id INT      NOT NULL,
+    rating      SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment     TEXT,
+    created_on  DATE     NOT NULL DEFAULT (CURRENT_DATE),
+    UNIQUE (product_id, customer_id),          -- one review per customer and product
+    FOREIGN KEY (product_id)  REFERENCES product(product_id)   ON DELETE CASCADE,
+    FOREIGN KEY (customer_id) REFERENCES customer(customer_id) ON DELETE CASCADE
+)
+--------------
+
+--------------
+-- 10. History of every stock change (filled by triggers)
+--------------
+
+--------------
+CREATE TABLE inventory_log (
+    log_id     INT         AUTO_INCREMENT PRIMARY KEY,
+    product_id INT         NOT NULL,
+    change_qty INT         NOT NULL,
+    reason     VARCHAR(20) NOT NULL,
+    order_id   INT         NULL,
+    logged_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES product(product_id) ON DELETE CASCADE,
+    FOREIGN KEY (order_id)   REFERENCES orders(order_id)    ON DELETE SET NULL
+)
+--------------
+
+--------------
+-- Indexes on columns used to join or filter often
+--------------
+
+--------------
+CREATE INDEX idx_address_customer ON address(customer_id)
+--------------
+
+--------------
+CREATE INDEX idx_orders_customer  ON orders(customer_id)
+--------------
+
+--------------
+CREATE INDEX idx_orders_date      ON orders(order_date)
+--------------
+
+--------------
+CREATE INDEX idx_item_product     ON order_item(product_id)
+--------------
+
+--------------
+CREATE INDEX idx_product_category ON product(category_id)
+--------------
+
+--------------
+CREATE INDEX idx_product_supplier ON product(supplier_id)
+--------------
+
+--------------
+CREATE INDEX idx_payment_order    ON payment(order_id)
+--------------
+
+--------------
+CREATE INDEX idx_review_product   ON review(product_id)
+--------------
+
+--------------
+-- Trigger 1: runs before a product is added to an order.
+--------------
+
+--------------
+-- It copies the current price, refuses the sale if stock is too low, reduces the
+--------------
+
+--------------
+-- stock, updates the order total and writes the stock log.
+--------------
+
+--------------
+CREATE TRIGGER trg_add_order_item
+BEFORE INSERT ON order_item
+FOR EACH ROW
+BEGIN
+    DECLARE v_stock INT;
+    DECLARE v_price DECIMAL(10,2);
+    DECLARE v_msg   VARCHAR(200);
+
+    SELECT stock, price INTO v_stock, v_price
+    FROM product WHERE product_id = NEW.product_id FOR UPDATE;
+
+    IF NEW.unit_price IS NULL THEN
+        SET NEW.unit_price = v_price;
+    END IF;
+
+    IF v_stock < NEW.quantity THEN
+        SET v_msg = CONCAT('Not enough stock for product ', NEW.product_id,
+                           ': wanted ', NEW.quantity, ', have ', v_stock);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
+    UPDATE product SET stock = stock - NEW.quantity WHERE product_id = NEW.product_id;
+    UPDATE orders  SET total_amount = total_amount + NEW.quantity * NEW.unit_price
+                   WHERE order_id = NEW.order_id;
+    INSERT INTO inventory_log (product_id, change_qty, reason, order_id)
+    VALUES (NEW.product_id, -NEW.quantity, 'order_placed', NEW.order_id);
+END
+--------------
+
+--------------
+-- Trigger 2: when an order becomes 'cancelled', return its goods to stock.
+--------------
+
+--------------
+CREATE TRIGGER trg_cancel_order
+AFTER UPDATE ON orders
+FOR EACH ROW
+BEGIN
+    IF NEW.status = 'cancelled' AND OLD.status <> 'cancelled' THEN
+        UPDATE product p JOIN order_item oi ON oi.product_id = p.product_id
+        SET p.stock = p.stock + oi.quantity
+        WHERE oi.order_id = NEW.order_id;
+
+        INSERT INTO inventory_log (product_id, change_qty, reason, order_id)
+        SELECT product_id, quantity, 'order_cancelled', NEW.order_id
+        FROM order_item WHERE order_id = NEW.order_id;
+    END IF;
+END
+--------------
+
+--------------
+-- Views: saved queries that behave like tables
+--------------
+
+--------------
+CREATE VIEW v_order_summary AS
+SELECT o.order_id, CONCAT(c.first_name, ' ', c.last_name) AS customer,
+       o.order_date, o.status, o.total_amount
+FROM orders o JOIN customer c ON c.customer_id = o.customer_id
+--------------
+
+--------------
+CREATE VIEW v_product_sales AS          -- cancelled orders are not counted as sales
+SELECT p.product_id, p.name AS product, c.name AS category,
+       COALESCE(SUM(x.quantity), 0)                AS units_sold,
+       COALESCE(SUM(x.quantity * x.unit_price), 0) AS revenue
+FROM product p
+JOIN category c ON c.category_id = p.category_id
+LEFT JOIN (SELECT oi.order_id, oi.product_id, oi.quantity, oi.unit_price
+           FROM order_item oi
+           JOIN orders o ON o.order_id = oi.order_id AND o.status <> 'cancelled') x
+       ON x.product_id = p.product_id
+GROUP BY p.product_id, p.name, c.name
+--------------
+
+--------------
+CREATE VIEW v_low_stock AS              -- products to reorder, with supplier contact
+SELECT p.product_id, p.sku, p.name, p.stock, p.reorder_level,
+       s.name AS supplier, s.contact_email
+FROM product p JOIN supplier s ON s.supplier_id = p.supplier_id
+WHERE p.stock <= p.reorder_level
+--------------
+
+--------------
+SELECT 'Running sql/02_insert_data.sql' AS script_stage
+--------------
+
++--------------------------------+
+| script_stage                   |
++--------------------------------+
+| Running sql/02_insert_data.sql |
++--------------------------------+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- File 2: sample data (invented). Order lines are inserted WITHOUT price or
+--------------
+
+--------------
+-- totals: the trigger fills them in and writes the stock log.
+--------------
+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+INSERT INTO category (name) VALUES ('Electronics'), ('Books'), ('Home'), ('Sports')
+--------------
+
+--------------
+INSERT INTO supplier (name, contact_email, country) VALUES
+ ('TechNova GmbH', 'sales@technova.example',  'Germany'),
+ ('BookWorld Ltd', 'orders@bookworld.example', 'United Kingdom'),
+ ('HomeEase GmbH', 'b2b@homeease.example',     'Germany'),
+ ('FitGear Sp.',   'hello@fitgear.example',    'Poland'),
+ ('SoundWave BV',  'trade@soundwave.example',  'Netherlands')
+--------------
+
+--------------
+INSERT INTO customer (first_name, last_name, email, phone, registered_on, is_active) VALUES
+ ('Anna',   'Müller',  'anna.mueller@example.com',  '+49 30 1111111',  '2026-01-02', TRUE),
+ ('Lukas',  'Schmidt', 'lukas.schmidt@example.com', '+49 30 2222222',  '2026-01-10', TRUE),
+ ('Priya',  'Sharma',  'priya.sharma@example.com',  '+49 151 3333333', '2026-01-20', TRUE),
+ ('Mateo',  'Garcia',  'mateo.garcia@example.com',  '+49 160 4444444', '2026-02-01', TRUE),
+ ('Sophie', 'Weber',   'sophie.weber@example.com',  NULL,              '2026-02-15', TRUE),
+ ('Jonas',  'Becker',  'jonas.becker@example.com',  '+49 30 6666666',  '2026-03-01', TRUE),
+ ('Elena',  'Rossi',   'elena.rossi@example.com',   '+49 170 7777777', '2026-03-12', TRUE),
+ ('Tomasz', 'Nowak',   'tomasz.nowak@example.com',  NULL,              '2026-04-05', TRUE),
+ ('Fatima', 'Khan',    'fatima.khan@example.com',   '+49 30 9999999',  '2026-04-20', TRUE),
+ ('David',  'Wagner',  'david.wagner@example.com',  '+49 152 1010101', '2026-05-02', TRUE),
+ ('Mia',    'Hoffmann','mia.hoffmann@example.com',  NULL,              '2026-05-20', TRUE),
+ ('Oliver', 'Schulz',  'oliver.schulz@example.com', '+49 30 1212121',  '2026-06-10', FALSE)
+--------------
+
+--------------
+-- addresses 1-12: one shipping address per customer; 13-15: billing addresses
+--------------
+
+--------------
+INSERT INTO address (customer_id, street, city, postal_code, address_type) VALUES
+ (1,'Torstraße 12','Berlin','10119','shipping'),      (2,'Kantstraße 45','Berlin','10625','shipping'),
+ (3,'Warschauer Str. 8','Berlin','10243','shipping'), (4,'Leopoldstraße 77','Munich','80802','shipping'),
+ (5,'Reeperbahn 21','Hamburg','20359','shipping'),    (6,'Hohenzollernring 5','Cologne','50672','shipping'),
+ (7,'Zeil 90','Frankfurt','60313','shipping'),        (8,'Karl-Liebknecht-Str. 3','Leipzig','04107','shipping'),
+ (9,'Königsallee 33','Düsseldorf','40212','shipping'),(10,'Prager Str. 14','Dresden','01069','shipping'),
+ (11,'Schlossstraße 60','Stuttgart','70174','shipping'),(12,'Bahnhofstraße 2','Bremen','28195','shipping'),
+ (1,'Torstraße 12','Berlin','10119','billing'),       (2,'Kantstraße 45','Berlin','10625','billing'),
+ (3,'Warschauer Str. 8','Berlin','10243','billing')
+--------------
+
+--------------
+INSERT INTO product (sku, name, category_id, supplier_id, price, stock, reorder_level) VALUES
+ ('LAP-001','AeroBook 14 Laptop',        1, 1, 899.00,  40, 10),
+ ('HDP-001','SoundWave Pro Headphones',  1, 5, 129.99, 120, 20),
+ ('HDP-002','Wireless Earbuds',          1, 5,  49.99, 200, 30),
+ ('ELE-001','USB-C Hub 7-in-1',          1, 1,  34.50, 150, 25),
+ ('BK-001', 'Hands-On SQL',              2, 2,  39.90,  80, 15),
+ ('BK-002', 'Python for Data Analysis',  2, 2,  44.90,  60, 15),
+ ('BK-003', 'Statistics Made Simple',    2, 2,  29.90,  12, 10),
+ ('HOM-001','Espresso Machine',          3, 3, 249.00,  30,  5),
+ ('HOM-002','Smart Desk Lamp',           3, 3,  42.00,  90, 15),
+ ('SPT-001','Yoga Mat Premium',          4, 4,  24.99, 110, 20),
+ ('SPT-002','Adjustable Dumbbell Set',   4, 4, 159.00,   7,  5),
+ ('SPT-003','Running Shoes TrailX',      4, 4,  89.95,  70, 15)
+--------------
+
+--------------
+-- customer i ships to address i
+--------------
+
+--------------
+INSERT INTO orders (customer_id, shipping_address_id, order_date, status) VALUES
+ (1, 1,'2026-01-12','delivered'), (2, 2,'2026-01-20','delivered'), (3, 3,'2026-02-03','delivered'),
+ (4, 4,'2026-02-14','delivered'), (5, 5,'2026-02-28','delivered'), (1, 1,'2026-03-05','delivered'),
+ (6, 6,'2026-03-18','delivered'), (7, 7,'2026-04-02','delivered'), (3, 3,'2026-04-15','delivered'),
+ (8, 8,'2026-05-07','delivered'), (9, 9,'2026-05-21','delivered'), (2, 2,'2026-06-09','delivered'),
+ (10,10,'2026-07-01','shipped'),  (4, 4,'2026-08-12','shipped'),   (11,11,'2026-09-03','shipped'),
+ (1, 1,'2026-09-25','paid'),      (6, 6,'2026-11-02','pending'),   (7, 7,'2026-11-15','pending'),
+ (3, 3,'2026-11-28','pending')
+--------------
+
+--------------
+INSERT INTO order_item (order_id, product_id, quantity) VALUES
+ (1,1,1),(1,4,2),   (2,2,1),(2,5,1),   (3,5,2),(3,6,1),(3,7,1),  (4,8,1),(4,9,2),
+ (5,10,2),(5,11,1), (6,2,1),           (7,12,1),(7,10,1),         (8,1,1),(8,4,1),
+ (9,6,1),(9,3,2),   (10,8,1),(10,9,1), (11,3,1),(11,4,1),         (12,1,1),
+ (13,8,1),(13,12,1),(14,2,2),          (15,7,2),(15,5,1),         (16,1,1),(16,3,1),
+ (17,11,1),         (18,1,1),          (19,6,2),(19,5,1)
+--------------
+
+--------------
+-- order 18 is cancelled: trigger 2 puts the laptop back into stock
+--------------
+
+--------------
+UPDATE orders SET status = 'cancelled' WHERE order_id = 18
+--------------
+
+--------------
+-- completed payment for every paid, shipped or delivered order; payment method rotates
+--------------
+
+--------------
+INSERT INTO payment (order_id, amount, method, status, paid_on)
+SELECT order_id, total_amount,
+       ELT(1 + order_id % 4, 'card', 'paypal', 'bank_transfer', 'klarna'),
+       'completed', order_date
+FROM orders WHERE status IN ('paid','shipped','delivered')
+--------------
+
+--------------
+INSERT INTO payment (order_id, amount, method, status, paid_on) VALUES
+ (17, 159.00, 'card',   'failed',   '2026-11-02'),
+ (18, 899.00, 'paypal', 'refunded', '2026-11-16')
+--------------
+
+--------------
+INSERT INTO review (product_id, customer_id, rating, comment, created_on) VALUES
+ (1, 1,5,'Fast and light.','2026-01-25'),          (2, 1,5,'Excellent noise cancelling.','2026-03-20'),
+ (2, 2,4,'Great sound, tight fit.','2026-02-01'),  (5, 2,5,'Best SQL book for beginners.','2026-02-05'),
+ (5, 3,5,'Clear examples.','2026-02-20'),          (6, 3,4,'Dense but useful.','2026-04-28'),
+ (7, 3,3,'A little basic.','2026-02-22'),          (8, 4,5,'Cafe quality at home.','2026-02-25'),
+ (10,5,4,'Good grip.','2026-03-10'),               (11,5,2,'Handle loosened after a month.','2026-04-01'),
+ (12,6,4,'Comfortable for long runs.','2026-04-01'),(1, 7,5,'Handles heavy workloads.','2026-04-20'),
+ (9, 8,4,'Solid and bright.','2026-05-25'),        (3, 9,3,'Battery could be better.','2026-06-01')
+--------------
+
+--------------
+SELECT 'Running sql/03_queries.sql' AS script_stage
+--------------
+
++----------------------------+
+| script_stage               |
++----------------------------+
+| Running sql/03_queries.sql |
++----------------------------+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- File 3: queries. Each one answers a plain-English question.
+--------------
+
+--------------
+-- Cancelled orders are not counted as sales.
+--------------
+
+--------------
+-- Tip for the video: click inside one query and press Ctrl+Enter
+--------------
+
+--------------
+-- (Command+Return on a Mac) to run just that query.
+--------------
+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- Q1. Which electronics products cost less than 200 EUR?
+--------------
+
+--------------
+SELECT p.name, p.price, p.stock
+FROM product p JOIN category c ON c.category_id = p.category_id
+WHERE c.name = 'Electronics' AND p.price < 200
+ORDER BY p.price
+--------------
+
++--------------------------+--------+-------+
+| name                     | price  | stock |
++--------------------------+--------+-------+
+| USB-C Hub 7-in-1         |  34.50 |   146 |
+| Wireless Earbuds         |  49.99 |   196 |
+| SoundWave Pro Headphones | 129.99 |   116 |
++--------------------------+--------+-------+
+--------------
+-- Q2. What did the customer in order 3 buy, and where was it sent?
+--------------
+
+--------------
+SELECT o.order_id, CONCAT(c.first_name, ' ', c.last_name) AS customer, p.name AS product,
+       oi.quantity, oi.unit_price, oi.quantity * oi.unit_price AS line_total, a.city AS ship_to
+FROM orders o
+JOIN customer   c  ON c.customer_id = o.customer_id
+JOIN address    a  ON a.address_id  = o.shipping_address_id
+JOIN order_item oi ON oi.order_id   = o.order_id
+JOIN product    p  ON p.product_id  = oi.product_id
+WHERE o.order_id = 3
+ORDER BY p.name
+--------------
+
++----------+--------------+--------------------------+----------+------------+------------+---------+
+| order_id | customer     | product                  | quantity | unit_price | line_total | ship_to |
++----------+--------------+--------------------------+----------+------------+------------+---------+
+|        3 | Priya Sharma | Hands-On SQL             |        2 |      39.90 |      79.80 | Berlin  |
+|        3 | Priya Sharma | Python for Data Analysis |        1 |      44.90 |      44.90 | Berlin  |
+|        3 | Priya Sharma | Statistics Made Simple   |        1 |      29.90 |      29.90 | Berlin  |
++----------+--------------+--------------------------+----------+------------+------------+---------+
+--------------
+-- Q3. Which customers have never placed an order?
+--------------
+
+--------------
+SELECT c.customer_id, c.first_name, c.last_name, c.is_active
+FROM customer c LEFT JOIN orders o ON o.customer_id = c.customer_id
+WHERE o.order_id IS NULL
+--------------
+
++-------------+------------+-----------+-----------+
+| customer_id | first_name | last_name | is_active |
++-------------+------------+-----------+-----------+
+|          12 | Oliver     | Schulz    |         0 |
++-------------+------------+-----------+-----------+
+--------------
+-- Q4. How much did each category earn?
+--------------
+
+--------------
+SELECT cat.name AS category, SUM(oi.quantity) AS units_sold,
+       SUM(oi.quantity * oi.unit_price) AS revenue
+FROM order_item oi
+JOIN orders   o   ON o.order_id = oi.order_id AND o.status <> 'cancelled'
+JOIN product  p   ON p.product_id = oi.product_id
+JOIN category cat ON cat.category_id = p.category_id
+GROUP BY cat.name
+ORDER BY revenue DESC
+--------------
+
++-------------+------------+---------+
+| category    | units_sold | revenue |
++-------------+------------+---------+
+| Electronics |         16 | 4453.92 |
+| Home        |          6 |  873.00 |
+| Sports      |          7 |  572.87 |
+| Books       |         12 |  468.80 |
++-------------+------------+---------+
+--------------
+-- Q5. Which customers have spent more than 500 EUR?
+--------------
+
+--------------
+SELECT CONCAT(c.first_name, ' ', c.last_name) AS customer,
+       COUNT(o.order_id) AS orders, SUM(o.total_amount) AS total_spent
+FROM customer c JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'cancelled'
+GROUP BY c.customer_id, c.first_name, c.last_name
+HAVING SUM(o.total_amount) > 500
+ORDER BY total_spent DESC
+--------------
+
++---------------+--------+-------------+
+| customer      | orders | total_spent |
++---------------+--------+-------------+
+| Anna Müller   |      3 |     2046.98 |
+| Lukas Schmidt |      2 |     1068.89 |
+| Elena Rossi   |      1 |      933.50 |
+| Mateo Garcia  |      2 |      592.98 |
++---------------+--------+-------------+
+--------------
+-- Q6. Which products cost more than the average product?
+--------------
+
+--------------
+SELECT name, price FROM product
+WHERE price > (SELECT AVG(price) FROM product)
+ORDER BY price DESC
+--------------
+
++-------------------------+--------+
+| name                    | price  |
++-------------------------+--------+
+| AeroBook 14 Laptop      | 899.00 |
+| Espresso Machine        | 249.00 |
+| Adjustable Dumbbell Set | 159.00 |
++-------------------------+--------+
+--------------
+-- Q7. How much did the shop sell each month?
+--------------
+
+--------------
+SELECT DATE_FORMAT(order_date, '%Y-%m') AS month, COUNT(*) AS orders, SUM(total_amount) AS revenue
+FROM orders WHERE status <> 'cancelled'
+GROUP BY DATE_FORMAT(order_date, '%Y-%m')
+ORDER BY month
+--------------
+
++---------+--------+---------+
+| month   | orders | revenue |
++---------+--------+---------+
+| 2026-01 |      2 | 1137.89 |
+| 2026-02 |      3 |  696.58 |
+| 2026-03 |      2 |  244.93 |
+| 2026-04 |      2 | 1078.38 |
+| 2026-05 |      2 |  375.49 |
+| 2026-06 |      1 |  899.00 |
+| 2026-07 |      1 |  338.95 |
+| 2026-08 |      1 |  259.98 |
+| 2026-09 |      2 | 1048.69 |
+| 2026-11 |      2 |  288.70 |
++---------+--------+---------+
+--------------
+-- Q8. Who are the best customers? (ranking with a window function)
+--------------
+
+--------------
+SELECT CONCAT(c.first_name, ' ', c.last_name) AS customer,
+       SUM(o.total_amount) AS total_spent,
+       RANK() OVER (ORDER BY SUM(o.total_amount) DESC) AS ranking
+FROM customer c JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'cancelled'
+GROUP BY c.customer_id, c.first_name, c.last_name
+ORDER BY ranking
+--------------
+
++---------------+-------------+---------+
+| customer      | total_spent | ranking |
++---------------+-------------+---------+
+| Anna Müller   |     2046.98 |       1 |
+| Lukas Schmidt |     1068.89 |       2 |
+| Elena Rossi   |      933.50 |       3 |
+| Mateo Garcia  |      592.98 |       4 |
+| Priya Sharma  |      429.18 |       5 |
+| David Wagner  |      338.95 |       6 |
+| Tomasz Nowak  |      291.00 |       7 |
+| Jonas Becker  |      273.94 |       8 |
+| Sophie Weber  |      208.98 |       9 |
+| Mia Hoffmann  |       99.70 |      10 |
+| Fatima Khan   |       84.49 |      11 |
++---------------+-------------+---------+
+--------------
+-- Q9. Group customers into Gold, Silver and Bronze by spending (CTE)
+--------------
+
+--------------
+WITH spending AS (
+    SELECT c.customer_id, CONCAT(c.first_name, ' ', c.last_name) AS customer,
+           COALESCE(SUM(o.total_amount), 0) AS total_spent
+    FROM customer c LEFT JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'cancelled'
+    GROUP BY c.customer_id, c.first_name, c.last_name
+)
+SELECT customer, total_spent,
+       CASE WHEN total_spent >= 1000 THEN 'Gold'
+            WHEN total_spent >= 300  THEN 'Silver'
+            WHEN total_spent > 0     THEN 'Bronze'
+            ELSE 'No orders' END AS segment
+FROM spending ORDER BY total_spent DESC
+--------------
+
++---------------+-------------+-----------+
+| customer      | total_spent | segment   |
++---------------+-------------+-----------+
+| Anna Müller   |     2046.98 | Gold      |
+| Lukas Schmidt |     1068.89 | Gold      |
+| Elena Rossi   |      933.50 | Silver    |
+| Mateo Garcia  |      592.98 | Silver    |
+| Priya Sharma  |      429.18 | Silver    |
+| David Wagner  |      338.95 | Silver    |
+| Tomasz Nowak  |      291.00 | Bronze    |
+| Jonas Becker  |      273.94 | Bronze    |
+| Sophie Weber  |      208.98 | Bronze    |
+| Mia Hoffmann  |       99.70 | Bronze    |
+| Fatima Khan   |       84.49 | Bronze    |
+| Oliver Schulz |        0.00 | No orders |
++---------------+-------------+-----------+
+--------------
+-- Q10. Which products have at least two reviews, and how are they rated?
+--------------
+
+--------------
+SELECT p.name, COUNT(r.review_id) AS reviews, ROUND(AVG(r.rating), 2) AS avg_rating
+FROM product p JOIN review r ON r.product_id = p.product_id
+GROUP BY p.name
+HAVING COUNT(r.review_id) >= 2
+ORDER BY avg_rating DESC, p.name
+--------------
+
++--------------------------+---------+------------+
+| name                     | reviews | avg_rating |
++--------------------------+---------+------------+
+| AeroBook 14 Laptop       |       2 |       5.00 |
+| Hands-On SQL             |       2 |       5.00 |
+| SoundWave Pro Headphones |       2 |       4.50 |
++--------------------------+---------+------------+
+--------------
+-- Q11. Which products must be reordered, and from whom? (view)
+--------------
+
+--------------
+SELECT name, stock, reorder_level, supplier, contact_email
+FROM v_low_stock ORDER BY name
+--------------
+
++-------------------------+-------+---------------+---------------+--------------------------+
+| name                    | stock | reorder_level | supplier      | contact_email            |
++-------------------------+-------+---------------+---------------+--------------------------+
+| Adjustable Dumbbell Set |     5 |             5 | FitGear Sp.   | hello@fitgear.example    |
+| Statistics Made Simple  |     9 |            10 | BookWorld Ltd | orders@bookworld.example |
++-------------------------+-------+---------------+---------------+--------------------------+
+--------------
+-- Q12. Which payment method brings in the most money?
+--------------
+
+--------------
+SELECT method, COUNT(*) AS payments, SUM(amount) AS total
+FROM payment WHERE status = 'completed'
+GROUP BY method ORDER BY total DESC
+--------------
+
++---------------+----------+---------+
+| method        | payments | total   |
++---------------+----------+---------+
+| card          |        4 | 3114.49 |
+| paypal        |        4 | 1660.81 |
+| bank_transfer |        4 |  850.86 |
+| klarna        |        4 |  453.73 |
++---------------+----------+---------+
+--------------
+SELECT 'Running sql/04_changes_and_tests.sql' AS script_stage
+--------------
+
++--------------------------------------+
+| script_stage                         |
++--------------------------------------+
+| Running sql/04_changes_and_tests.sql |
++--------------------------------------+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- File 4: changing data (insert / update / delete / transaction), then
+--------------
+
+--------------
+-- tests that must fail. Run the whole file with the lightning bolt.
+--------------
+
+--------------
+-- If Workbench complains about "safe update mode", run:  SET SQL_SAFE_UPDATES = 0;
+--------------
+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+SET SQL_SAFE_UPDATES = 0
+--------------
+
+--------------
+-- ===== PART A: CHANGING DATA =====
+--------------
+
+--------------
+SELECT 'A1. INSERT: a new customer with an address places an order (one transaction)' AS step
+--------------
+
++------------------------------------------------------------------------------+
+| step                                                                         |
++------------------------------------------------------------------------------+
+| A1. INSERT: a new customer with an address places an order (one transaction) |
++------------------------------------------------------------------------------+
+--------------
+START TRANSACTION
+--------------
+
+--------------
+INSERT INTO customer (first_name, last_name, email, phone)
+VALUES ('Hannah', 'Fischer', 'hannah.fischer@example.com', '+49 30 5550123')
+--------------
+
+--------------
+SET @cid = LAST_INSERT_ID()
+--------------
+
+--------------
+INSERT INTO address (customer_id, street, city, postal_code, address_type)
+VALUES (@cid, 'Oranienstraße 18', 'Berlin', '10999', 'shipping')
+--------------
+
+--------------
+SET @aid = LAST_INSERT_ID()
+--------------
+
+--------------
+INSERT INTO orders (customer_id, shipping_address_id) VALUES (@cid, @aid)
+--------------
+
+--------------
+SET @oid = LAST_INSERT_ID()
+--------------
+
+--------------
+INSERT INTO order_item (order_id, product_id, quantity) VALUES (@oid, 5, 1), (@oid, 9, 1)
+--------------
+
+--------------
+COMMIT
+--------------
+
+--------------
+SELECT * FROM v_order_summary WHERE order_id = @oid
+--------------
+
++----------+----------------+------------+---------+--------------+
+| order_id | customer       | order_date | status  | total_amount |
++----------+----------------+------------+---------+--------------+
+|       20 | Hannah Fischer | 2026-12-16 | pending |        81.90 |
++----------+----------------+------------+---------+--------------+
+--------------
+SELECT 'A2. UPDATE: raise headphone prices by 10 percent' AS step
+--------------
+
++--------------------------------------------------+
+| step                                             |
++--------------------------------------------------+
+| A2. UPDATE: raise headphone prices by 10 percent |
++--------------------------------------------------+
+--------------
+UPDATE product SET price = ROUND(price * 1.10, 2) WHERE sku = 'HDP-001'
+--------------
+
+--------------
+SELECT name, price AS new_price FROM product WHERE sku = 'HDP-001'
+--------------
+
++--------------------------+-----------+
+| name                     | new_price |
++--------------------------+-----------+
+| SoundWave Pro Headphones |    142.99 |
++--------------------------+-----------+
+--------------
+SELECT 'A2b. Old orders keep the price paid at the time (order 2)' AS step
+--------------
+
++-----------------------------------------------------------+
+| step                                                      |
++-----------------------------------------------------------+
+| A2b. Old orders keep the price paid at the time (order 2) |
++-----------------------------------------------------------+
+--------------
+SELECT oi.order_id, p.name, oi.unit_price AS price_paid, p.price AS price_today
+FROM order_item oi JOIN product p ON p.product_id = oi.product_id
+WHERE oi.order_id = 2 AND p.sku = 'HDP-001'
+--------------
+
++----------+--------------------------+------------+-------------+
+| order_id | name                     | price_paid | price_today |
++----------+--------------------------+------------+-------------+
+|        2 | SoundWave Pro Headphones |     129.99 |      142.99 |
++----------+--------------------------+------------+-------------+
+--------------
+SELECT 'A3. UPDATE: order 19 is paid, so record the payment and change the status' AS step
+--------------
+
++---------------------------------------------------------------------------+
+| step                                                                      |
++---------------------------------------------------------------------------+
+| A3. UPDATE: order 19 is paid, so record the payment and change the status |
++---------------------------------------------------------------------------+
+--------------
+INSERT INTO payment (order_id, amount, method, status)
+SELECT order_id, total_amount, 'klarna', 'completed' FROM orders WHERE order_id = 19
+--------------
+
+--------------
+UPDATE orders SET status = 'paid' WHERE order_id = 19
+--------------
+
+--------------
+SELECT o.order_id, o.status, p.amount, p.method, p.status AS payment_status
+FROM orders o JOIN payment p ON p.order_id = o.order_id WHERE o.order_id = 19
+--------------
+
++----------+--------+--------+--------+----------------+
+| order_id | status | amount | method | payment_status |
++----------+--------+--------+--------+----------------+
+|       19 | paid   | 129.70 | klarna | completed      |
++----------+--------+--------+--------+----------------+
+--------------
+SELECT 'A4a. Cancel order 17: stock of the dumbbell set BEFORE' AS step
+--------------
+
++--------------------------------------------------------+
+| step                                                   |
++--------------------------------------------------------+
+| A4a. Cancel order 17: stock of the dumbbell set BEFORE |
++--------------------------------------------------------+
+--------------
+SELECT name, stock FROM product WHERE sku = 'SPT-002'
+--------------
+
++-------------------------+-------+
+| name                    | stock |
++-------------------------+-------+
+| Adjustable Dumbbell Set |     5 |
++-------------------------+-------+
+--------------
+UPDATE orders SET status = 'cancelled' WHERE order_id = 17
+--------------
+
+--------------
+SELECT 'A4b. Stock AFTER (trigger 2 returned the item)' AS step
+--------------
+
++------------------------------------------------+
+| step                                           |
++------------------------------------------------+
+| A4b. Stock AFTER (trigger 2 returned the item) |
++------------------------------------------------+
+--------------
+SELECT name, stock FROM product WHERE sku = 'SPT-002'
+--------------
+
++-------------------------+-------+
+| name                    | stock |
++-------------------------+-------+
+| Adjustable Dumbbell Set |     6 |
++-------------------------+-------+
+--------------
+SELECT 'A4c. The stock log recorded both movements' AS step
+--------------
+
++--------------------------------------------+
+| step                                       |
++--------------------------------------------+
+| A4c. The stock log recorded both movements |
++--------------------------------------------+
+--------------
+SELECT l.log_id, p.name, l.change_qty, l.reason, l.order_id
+FROM inventory_log l JOIN product p ON p.product_id = l.product_id
+WHERE l.order_id = 17 ORDER BY l.log_id
+--------------
+
++--------+-------------------------+------------+-----------------+----------+
+| log_id | name                    | change_qty | reason          | order_id |
++--------+-------------------------+------------+-----------------+----------+
+|     31 | Adjustable Dumbbell Set |         -1 | order_placed    |       17 |
+|     38 | Adjustable Dumbbell Set |          1 | order_cancelled |       17 |
++--------+-------------------------+------------+-----------------+----------+
+--------------
+SELECT 'A5. DELETE: remove the inactive customer who never ordered (address follows)' AS step
+--------------
+
++------------------------------------------------------------------------------+
+| step                                                                         |
++------------------------------------------------------------------------------+
+| A5. DELETE: remove the inactive customer who never ordered (address follows) |
++------------------------------------------------------------------------------+
+--------------
+SELECT COUNT(*) AS addresses_before FROM address WHERE customer_id = 12
+--------------
+
++------------------+
+| addresses_before |
++------------------+
+|                1 |
++------------------+
+--------------
+DELETE FROM customer WHERE customer_id = 12
+--------------
+
+--------------
+SELECT COUNT(*) AS addresses_after FROM address WHERE customer_id = 12
+--------------
+
++-----------------+
+| addresses_after |
++-----------------+
+|               0 |
++-----------------+
+--------------
+SELECT 'A6. TRANSACTION: delete a payment, look, then undo with ROLLBACK' AS step
+--------------
+
++------------------------------------------------------------------+
+| step                                                             |
++------------------------------------------------------------------+
+| A6. TRANSACTION: delete a payment, look, then undo with ROLLBACK |
++------------------------------------------------------------------+
+--------------
+START TRANSACTION
+--------------
+
+--------------
+DELETE FROM payment WHERE order_id = 1
+--------------
+
+--------------
+SELECT COUNT(*) AS payments_inside_transaction FROM payment
+--------------
+
++-----------------------------+
+| payments_inside_transaction |
++-----------------------------+
+|                          18 |
++-----------------------------+
+--------------
+ROLLBACK
+--------------
+
+--------------
+SELECT COUNT(*) AS payments_after_rollback FROM payment
+--------------
+
++-------------------------+
+| payments_after_rollback |
++-------------------------+
+|                      19 |
++-------------------------+
+--------------
+-- ===== PART B: TESTS THAT MUST FAIL =====
+--------------
+
+--------------
+-- A small helper runs each wrong action, catches the database's error and records it,
+--------------
+
+--------------
+-- so that all ten tests can run in one go and be shown in one table.
+--------------
+
+--------------
+SELECT 'Stock before the tests' AS step
+--------------
+
++------------------------+
+| step                   |
++------------------------+
+| Stock before the tests |
++------------------------+
+--------------
+SELECT sku, stock FROM product WHERE sku IN ('LAP-001', 'SPT-002')
+--------------
+
++---------+-------+
+| sku     | stock |
++---------+-------+
+| LAP-001 |    36 |
+| SPT-002 |     6 |
++---------+-------+
+--------------
+DROP TABLE IF EXISTS test_results
+--------------
+
+Note (Code 1051): Unknown table 'shop.test_results'
+--------------
+CREATE TABLE test_results (
+    test_no VARCHAR(5), wrong_action VARCHAR(80), outcome VARCHAR(10), database_message VARCHAR(255)
+)
+--------------
+
+--------------
+DROP PROCEDURE IF EXISTS run_test
+--------------
+
+Note (Code 1305): PROCEDURE shop.run_test does not exist
+--------------
+CREATE PROCEDURE run_test(IN p_no VARCHAR(5), IN p_action VARCHAR(80), IN p_sql TEXT)
+BEGIN
+    DECLARE v_outcome VARCHAR(10)  DEFAULT 'ACCEPTED';
+    DECLARE v_msg     VARCHAR(255) DEFAULT 'The wrong action was NOT refused';
+    DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_msg = MESSAGE_TEXT;
+        SET v_outcome = 'REFUSED';
+    END;
+    SET @test_sql = p_sql;
+    PREPARE stmt FROM @test_sql;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+    INSERT INTO test_results VALUES (p_no, p_action, v_outcome, v_msg);
+END
+--------------
+
+--------------
+START TRANSACTION
+--------------
+
+--------------
+CALL run_test('T1',  'Add a customer with an existing email',
+     "INSERT INTO customer (first_name, last_name, email) VALUES ('X','Y','anna.mueller@example.com')")
+--------------
+
+--------------
+CALL run_test('T2',  'Use an email without @',
+     "INSERT INTO customer (first_name, last_name, email) VALUES ('X','Y','not-an-email')")
+--------------
+
+--------------
+CALL run_test('T3',  'Set a negative price',
+     "UPDATE product SET price = -5 WHERE product_id = 1")
+--------------
+
+--------------
+CALL run_test('T4',  'Set order status to teleported',
+     "UPDATE orders SET status = 'teleported' WHERE order_id = 1")
+--------------
+
+--------------
+CALL run_test('T5',  'Create an order for customer 999',
+     "INSERT INTO orders (customer_id, shipping_address_id) VALUES (999, 1)")
+--------------
+
+--------------
+CALL run_test('T6',  "Ship to another customer's address",
+     "INSERT INTO orders (customer_id, shipping_address_id) VALUES (1, 2)")
+--------------
+
+--------------
+CALL run_test('T7',  'Delete a customer who has orders',
+     "DELETE FROM customer WHERE customer_id = 1")
+--------------
+
+--------------
+CALL run_test('T8',  'Same product twice in one order',
+     "INSERT INTO order_item (order_id, product_id, quantity) VALUES (1, 1, 1)")
+--------------
+
+--------------
+CALL run_test('T9',  'Give a rating of 6',
+     "INSERT INTO review (product_id, customer_id, rating) VALUES (1, 2, 6)")
+--------------
+
+--------------
+CALL run_test('T10', 'Buy 50 dumbbell sets when only a few are left',
+     "INSERT INTO order_item (order_id, product_id, quantity) VALUES (19, 11, 50)")
+--------------
+
+--------------
+SELECT * FROM test_results ORDER BY CAST(SUBSTRING(test_no, 2) AS UNSIGNED)
+--------------
+
++---------+-----------------------------------------------+---------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| test_no | wrong_action                                  | outcome | database_message                                                                                                                                                                                                         |
++---------+-----------------------------------------------+---------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| T1      | Add a customer with an existing email         | REFUSED | Duplicate entry 'anna.mueller@example.com' for key 'customer.email'                                                                                                                                                      |
+| T2      | Use an email without @                        | REFUSED | Check constraint 'chk_email' is violated.                                                                                                                                                                                |
+| T3      | Set a negative price                          | REFUSED | Check constraint 'product_chk_1' is violated.                                                                                                                                                                            |
+| T4      | Set order status to teleported                | REFUSED | Check constraint 'orders_chk_1' is violated.                                                                                                                                                                             |
+| T5      | Create an order for customer 999              | REFUSED | Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `orders_ibfk_2` FOREIGN KEY (`shipping_address_id`, `customer_id`) REFERENCES `address` (`address_id`, `customer_id`))     |
+| T6      | Ship to another customer's address            | REFUSED | Cannot add or update a child row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `orders_ibfk_2` FOREIGN KEY (`shipping_address_id`, `customer_id`) REFERENCES `address` (`address_id`, `customer_id`))     |
+| T7      | Delete a customer who has orders              | REFUSED | Cannot delete or update a parent row: a foreign key constraint fails (`shop`.`orders`, CONSTRAINT `orders_ibfk_2` FOREIGN KEY (`shipping_address_id`, `customer_id`) REFERENCES `address` (`address_id`, `customer_id`)) |
+| T8      | Same product twice in one order               | REFUSED | Duplicate entry '1-1' for key 'order_item.PRIMARY'                                                                                                                                                                       |
+| T9      | Give a rating of 6                            | REFUSED | Check constraint 'review_chk_1' is violated.                                                                                                                                                                             |
+| T10     | Buy 50 dumbbell sets when only a few are left | REFUSED | Not enough stock for product 11: wanted 50, have 6                                                                                                                                                                       |
++---------+-----------------------------------------------+---------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+--------------
+ROLLBACK
+--------------
+
+--------------
+SELECT 'Stock after the tests: unchanged, so refused actions leave no damage' AS step
+--------------
+
++----------------------------------------------------------------------+
+| step                                                                 |
++----------------------------------------------------------------------+
+| Stock after the tests: unchanged, so refused actions leave no damage |
++----------------------------------------------------------------------+
+--------------
+SELECT sku, stock FROM product WHERE sku IN ('LAP-001', 'SPT-002')
+--------------
+
++---------+-------+
+| sku     | stock |
++---------+-------+
+| LAP-001 |    36 |
+| SPT-002 |     6 |
++---------+-------+
+--------------
+DROP TABLE test_results
+--------------
+
+--------------
+DROP PROCEDURE run_test
+--------------
+
+--------------
+SELECT 'Running sql/06_verification.sql' AS script_stage
+--------------
+
++---------------------------------+
+| script_stage                    |
++---------------------------------+
+| Running sql/06_verification.sql |
++---------------------------------+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- File 6: verification. Every check should show 0 problems.
+--------------
+
+--------------
+-- =====================================================================
+--------------
+
+--------------
+-- V1. Orders whose stored total differs from the sum of their lines
+--------------
+
+--------------
+SELECT COUNT(*) AS wrong_totals
+FROM orders o
+WHERE o.total_amount <> (SELECT COALESCE(SUM(quantity * unit_price), 0) FROM order_item WHERE order_id = o.order_id)
+--------------
+
++--------------+
+| wrong_totals |
++--------------+
+|            0 |
++--------------+
+--------------
+-- V2. Products whose stock log disagrees with the units sold in non-cancelled orders
+--------------
+
+--------------
+SELECT COUNT(*) AS wrong_stock_logs
+FROM product p
+WHERE -COALESCE((SELECT SUM(change_qty) FROM inventory_log WHERE product_id = p.product_id), 0)
+   <> COALESCE((SELECT SUM(oi.quantity) FROM order_item oi JOIN orders o ON o.order_id = oi.order_id
+                WHERE oi.product_id = p.product_id AND o.status <> 'cancelled'), 0)
+--------------
+
++------------------+
+| wrong_stock_logs |
++------------------+
+|                0 |
++------------------+
+--------------
+-- V3. Revenue from the view equals revenue from the orders table
+--------------
+
+--------------
+SELECT (SELECT SUM(revenue) FROM v_product_sales) AS revenue_by_product,
+       (SELECT SUM(total_amount) FROM orders WHERE status <> 'cancelled') AS revenue_by_order
+--------------
+
++--------------------+------------------+
+| revenue_by_product | revenue_by_order |
++--------------------+------------------+
+|            6291.49 |          6291.49 |
++--------------------+------------------+
+--------------
+SHOW FULL TABLES FROM shop
+--------------
+
++-----------------+------------+
+| Tables_in_shop  | Table_type |
++-----------------+------------+
+| address         | BASE TABLE |
+| category        | BASE TABLE |
+| customer        | BASE TABLE |
+| inventory_log   | BASE TABLE |
+| order_item      | BASE TABLE |
+| orders          | BASE TABLE |
+| payment         | BASE TABLE |
+| product         | BASE TABLE |
+| review          | BASE TABLE |
+| supplier        | BASE TABLE |
+| v_low_stock     | VIEW       |
+| v_order_summary | VIEW       |
+| v_product_sales | VIEW       |
++-----------------+------------+
+--------------
+SHOW TRIGGERS FROM shop
+--------------
+
++--------------------+--------+------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------+------------------------+-----------------------------------------------------------------------------------------------------------------------+----------------+----------------------+----------------------+--------------------+
+| Trigger            | Event  | Table      | Statement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Timing | Created                | sql_mode                                                                                                              | Definer        | character_set_client | collation_connection | Database Collation |
++--------------------+--------+------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------+------------------------+-----------------------------------------------------------------------------------------------------------------------+----------------+----------------------+----------------------+--------------------+
+| trg_add_order_item | INSERT | order_item | BEGIN
+    DECLARE v_stock INT;
+    DECLARE v_price DECIMAL(10,2);
+    DECLARE v_msg   VARCHAR(200);
+
+    SELECT stock, price INTO v_stock, v_price
+    FROM product WHERE product_id = NEW.product_id FOR UPDATE;
+
+    IF NEW.unit_price IS NULL THEN
+        SET NEW.unit_price = v_price;
+    END IF;
+
+    IF v_stock < NEW.quantity THEN
+        SET v_msg = CONCAT('Not enough stock for product ', NEW.product_id,
+                           ': wanted ', NEW.quantity, ', have ', v_stock);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
+    UPDATE product SET stock = stock - NEW.quantity WHERE product_id = NEW.product_id;
+    UPDATE orders  SET total_amount = total_amount + NEW.quantity * NEW.unit_price
+                   WHERE order_id = NEW.order_id;
+    INSERT INTO inventory_log (product_id, change_qty, reason, order_id)
+    VALUES (NEW.product_id, -NEW.quantity, 'order_placed', NEW.order_id);
+END | BEFORE | 2026-12-16 13:34:55.92 | ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION | root@localhost | utf8mb4              | utf8mb4_0900_ai_ci   | utf8mb3_general_ci |
+| trg_cancel_order   | UPDATE | orders     | BEGIN
+    IF NEW.status = 'cancelled' AND OLD.status <> 'cancelled' THEN
+        UPDATE product p JOIN order_item oi ON oi.product_id = p.product_id
+        SET p.stock = p.stock + oi.quantity
+        WHERE oi.order_id = NEW.order_id;
+
+        INSERT INTO inventory_log (product_id, change_qty, reason, order_id)
+        SELECT product_id, quantity, 'order_cancelled', NEW.order_id
+        FROM order_item WHERE order_id = NEW.order_id;
+    END IF;
+END                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | AFTER  | 2026-12-16 13:34:55.92 | ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION | root@localhost | utf8mb4              | utf8mb4_0900_ai_ci   | utf8mb3_general_ci |
++--------------------+--------+------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------+------------------------+-----------------------------------------------------------------------------------------------------------------------+----------------+----------------------+----------------------+--------------------+
